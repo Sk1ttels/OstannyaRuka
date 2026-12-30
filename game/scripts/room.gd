@@ -64,6 +64,8 @@ var heart_t := 0.0
 var tense := 0.0       # 0..1, плавно: камера й музика
 var looked := false    # чи дивився свої карти в цій роздачі
 var grab := false      # лівою кнопкою взято карти
+var why := ""          # чому виграла саме ця рука
+var combos: Control    # шпаргалка з комбінаціями
 var hush := {}         # місце -> коли знову можна говорити
 
 func setup() -> void:
@@ -162,6 +164,13 @@ func build_bar() -> void:
 	amount_box.add_child(amount)
 	b_raise = small(bar, "Рейз [R]", func(): press("raise"), 250)
 	build_quick()
+	combos = load("res://scripts/combos.gd").new()
+	combos.r = self
+	combos.font = m.font
+	over.add_child(combos)
+	var b := small(over, "Комбінації [Tab]", func(): combos.visible = not combos.visible, 220, 26)
+	b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	b.position += Vector2(340, -170)
 func build_quick() -> void: # швидкі фрази над портретом
 	var b := small(over, "Сказати [T]", func(): quick.visible = not quick.visible, 170, 26)
 	b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -432,7 +441,7 @@ const RULES := """Кожен отримує дві закриті карти, н
 
 «Шанс» унизу рахує, як часто твоя рука виграла б проти випадкових карт. Коли всі поставили все, видно шанси кожного. У кожного 1 500 фішок. Блайнди ростуть кожні 8 роздач. Перемагає останній, хто сидить за столом.
 
-F — пас, C або пробіл — чек чи колл, R — рейз, коліщатко міняє суму, T або цифри 1–6 — сказати фразу, Esc — меню."""
+F — пас, C або пробіл — чек чи колл, R — рейз, коліщатко міняє суму, T або 1–6 — фраза, Tab — комбінації, Esc — меню."""
 func rules() -> void:
 	var v: VBoxContainer = m.ui.open(.9)
 	m.ui.lab(v, "ТЕХАСЬКИЙ ХОЛДЕМ", 56, AMBER)
@@ -836,11 +845,13 @@ func show_view(v: Dictionary, evs: Array) -> void:
 				tab.seat_all(v.ps, v.me)
 				said = {}
 				quick.visible = false
+				combos.visible = false
 				m.ui.close()
 				over.visible = true
 				m.ui.say("Сідай. Гра почалася.", 2.5)
 			"deal":
 				tab.shine = []
+				why = ""
 				looked = false
 				calm_down()
 				for i in v.ps.size(): tab.fidget(i, "")
@@ -910,10 +921,11 @@ func later(x: float, f: Callable) -> void:
 func won(r: Array, v: Dictionary) -> void:
 	var a := []
 	var mine := false
+	why = reason(r, v)
 	for q in r:
 		var names: Array = q.who.map(func(i): return "Ти" if i == v.me else v.ps[i].name)
 		if v.me in q.who: mine = true
-		a.append("%s: +%s%s" % [" і ".join(names), D.num(q.sum), " (%s)" % q.name if q.name != "" else ""])
+		a.append("%s: +%s%s" % [" і ".join(names), D.num(q.sum), " (%s)" % (H.full(v.ps[q.who[0]].cards + v.board) if v.board.size() == 5 and v.ps[q.who[0]].cards.size() == 2 else q.name) if q.name != "" else ""])
 	m.ui.say("\n".join(a), 3.8 if g == null or g.reveal else 2.2)
 	m.sfx("win" if mine else "coin")
 	if mine and r[0].sum >= v.bb * 20: m.sfx("big")
@@ -925,6 +937,22 @@ func won(r: Array, v: Dictionary) -> void:
 			tab.sparks(i)
 			if open: for c in H.best(v.ps[i].cards + v.board): if not c in tab.shine: tab.shine.append(c)
 		elif open and not v.ps[i].folded and not v.ps[i].out: tab.feel(i, "sad")
+func reason(r: Array, v: Dictionary) -> String: # порівняти переможця зі мною, а як я не грав чи виграв, то з найближчим суперником
+	if r[0].name == "" or v.board.size() < 5: return ""
+	var w: int = r[0].who[0]
+	var to := -1
+	var top := -1
+	for i in v.ps.size():
+		if i in r[0].who or v.ps[i].folded or v.ps[i].out or v.ps[i].cards.size() < 2: continue
+		var x := H.eval(v.ps[i].cards + v.board)
+		if i == v.me:
+			to = i
+			break
+		if x > top:
+			top = x
+			to = i
+	if r[0].who.size() > 1 and (to != v.me or to < 0): return "Руки рівні, банк ділять"
+	return H.why(v.ps[w].cards + v.board, v.ps[to].cards + v.board) if to >= 0 else ""
 func fallen() -> void:
 	m.sfx("fall")
 	m.shake = .8
@@ -1034,6 +1062,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_F: press("fold")
 			KEY_C, KEY_SPACE: press("call")
 			KEY_R: press("raise")
+			KEY_TAB: combos.visible = not combos.visible
 			KEY_T: quick.visible = not quick.visible
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: speak(e.physical_keycode - KEY_1)
 

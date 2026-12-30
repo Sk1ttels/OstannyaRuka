@@ -162,7 +162,7 @@ func award() -> Array: ## роздати банк. [{sum, who, name, best}]
 		var low := 0
 		for st in steps:
 			var sum := 0
-			for p in ps: sum += clampi(p.total - low, 0, st - low)
+			for p in ps: sum += maxi(0, (p.total if st == steps[-1] else mini(p.total, st)) - low) # гроші тих, хто спасував, теж у банку
 			var el := w.filter(func(i): return ps[i].total >= st)
 			low = st
 			if sum == 0: continue
@@ -253,6 +253,38 @@ static func best(c: Array) -> Array: ## ті п'ять карт, що склад
 		if q.size() == 5 and eval(q) == top: return q
 	return c
 static func title(c: Array) -> String: return NAMES[kind(eval(c))]
+# ранги словами: хто, кого, до кого
+const WHO := ["двійка", "трійка", "четвірка", "п'ятірка", "шістка", "сімка", "вісімка", "дев'ятка", "десятка", "валет", "дама", "король", "туз"]
+const MANY := ["двійки", "трійки", "четвірки", "п'ятірки", "шістки", "сімки", "вісімки", "дев'ятки", "десятки", "валети", "дами", "королі", "тузи"]
+const OF := ["двійок", "трійок", "четвірок", "п'ятірок", "шісток", "сімок", "вісімок", "дев'яток", "десяток", "валетів", "дам", "королів", "тузів"]
+const UPTO := ["двійки", "трійки", "четвірки", "п'ятірки", "шістки", "сімки", "вісімки", "дев'ятки", "десятки", "валета", "дами", "короля", "туза"]
+static func ranks(v: int) -> Array: # п'ять рангів із числа сили, 0 = порожньо
+	var a := []
+	for i in 5:
+		a.push_front(v % 15)
+		v /= 15
+	return a
+static func full(c: Array) -> String: ## рука докладно: «Дві пари: королі й сімки»
+	var v := eval(c)
+	var r := ranks(v)
+	var n: String = NAMES[kind(v)]
+	match kind(v):
+		0: return "Старша карта: " + WHO[r[0] - 2]
+		1, 3, 7: return n + " " + OF[r[0] - 2]
+		2, 6: return "%s: %s й %s" % [n, MANY[r[0] - 2], MANY[r[1] - 2]]
+		9: return n
+	return n + " до " + UPTO[r[0] - 2]
+static func why(a: Array, b: Array) -> String: ## чому рука a не слабша за b
+	var x := eval(a)
+	var y := eval(b)
+	if x == y: return "Руки рівні, банк навпіл"
+	if kind(x) != kind(y): return "%s. Це сильніше, ніж %s" % [full(a), full(b).to_lower()]
+	var p := ranks(x)
+	var q := ranks(y)
+	var i := 0
+	while p[i] == q[i]: i += 1
+	if i >= [1, 1, 2, 1, 1, 1, 2, 1, 1, 1][kind(x)]: return "%s в обох, вирішує старша з решти карт: %s проти %s" % [full(a), WHO[p[i] - 2], UPTO[q[i] - 2]]
+	return "%s. Це сильніше, ніж %s" % [full(a), full(b).to_lower()]
 
 # ---------- бот ----------
 ## Бачить лише свої карти та стіл. style: обережність, агресія, блеф; skill 0..2

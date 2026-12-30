@@ -16,7 +16,7 @@ func _ready() -> void:
 	m.resize()
 	for a in OS.get_cmdline_user_args(): if a.begins_with("out="): out = a.substr(4)
 	await wait(1.5)
-	for q in ["photo", "rooms", "tells", "peek", "keeps", "choose", "talk", "perf", "look", "table", "table2", "tplay", "thost", "tjoin"]: if q in OS.get_cmdline_user_args(): await call(q)
+	for q in ["photo", "rooms", "tells", "peek", "reasons", "keeps", "choose", "talk", "perf", "look", "table", "table2", "tplay", "thost", "tjoin"]: if q in OS.get_cmdline_user_args(): await call(q)
 	m.room.forget()
 	print("TEST DONE")
 	get_tree().quit()
@@ -607,3 +607,36 @@ func peek() -> void: ## свої карти сорочкою догори, до�
 	await wait(.3)
 	await snap("p6rules")
 	print("PEEK помилок: ", bad)
+func reasons() -> void: ## чому виграв саме він, і шпаргалка комбінацій
+	var r: Node = m.room
+	m.ui.opts.foes = ["Лис", "Сова", "Вовк", "Черниця", "Щур"]
+	r.bots = 5
+	r.think = 99.0
+	r.solo()
+	await wait(2.6)
+	key(KEY_TAB)
+	await wait(.4)
+	ok("Tab відкриває шпаргалку", r.combos.visible)
+	r.g.board = [28, 29, 12, 3, 26]
+	r.g.ps[0].cards = [48, 49]
+	r.show_view(r.snapshot(0), [])
+	await hold_btn(MOUSE_BUTTON_RIGHT, true)
+	await wait(.6)
+	await snap("c1combos")
+	await hold_btn(MOUSE_BUTTON_RIGHT, false)
+	key(KEY_TAB)
+	await wait(.4)
+	ok("Tab закриває", not r.combos.visible)
+	# у мене тузи, у Лиса дев'ятки й королі з дошкою: дві пари на дошці
+	r.g.board = [28, 45, 13, 3, 22]
+	for i in 6:
+		r.g.ps[i].folded = not i in [0, 1, 3]
+		r.g.ps[i].total = 200
+	r.g.ps[1].cards = [44, 30]
+	r.g.ps[3].cards = [33, 36]
+	var w: Array = r.g.award()
+	r.push([["win", w]])
+	ok("пояснення: " + r.why, r.why == "Дві пари: королі й дев'ятки. Це сильніше, ніж пара тузів")
+	await wait(1.4)
+	await snap("c2why")
+	print("REASONS помилок: ", bad)

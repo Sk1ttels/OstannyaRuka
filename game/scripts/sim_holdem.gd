@@ -67,6 +67,31 @@ func _init() -> void:
 			if not x in d: d.append(x)
 		var b: Array = H.best(d)
 		if b.size() != 5 or H.eval(b) != H.eval(d) or b.any(func(x): return not x in d): eq("найкраща п'ятірка", b, d)
+	# пояснення словами
+	for t in [["2h 2d 5c 5s 9h Kd Jc", "Дві пари: п'ятірки й двійки"], ["Kh Kd 5c 7s 9h 3d Jc", "Пара королів"], ["Ah 2d 3c 4s 5h 9c 9d", "Стрейт до п'ятірки"], ["9h 9d 9c 2s 2h 4d Kc", "Фул-хауз: дев'ятки й двійки"], ["2h 4d 5c 7s 9h Kd Jc", "Старша карта: король"], ["2h 9h 4h Ah 6h 6c 6d", "Флеш до туза"], ["Qh Qd Qc 2s 3h 7c 8c", "Трійка дам"]]: eq(t[0], H.full(c(t[0])), t[1])
+	var bd := " 9c 9d 5h 2s 8c"
+	eq("дві пари проти старшої пари", H.why(c("3h 3d" + bd), c("Ah Jc" + bd)), "Дві пари: дев'ятки й трійки. Це сильніше, ніж пара дев'яток")
+	eq("старша пара", H.why(c("Ah Ad 9c 7d 5h 2s 8c"), c("Kh Kd 9c 7d 5h 2s 8c")), "Пара тузів. Це сильніше, ніж пара королів")
+	eq("кікер", H.why(c("Ah 4d" + bd), c("Kh 3d" + bd)), "Пара дев'яток в обох, вирішує старша з решти карт: туз проти короля")
+	eq("рівно", H.why(c("Ah 4d" + bd), c("Ac 3d" + bd)), "Руки рівні, банк навпіл")
+	for q in 3000: # пояснення є для будь-яких рук і завжди на боці сильнішої
+		var d := []
+		while d.size() < 9:
+			var x := rg.randi() % 52
+			if not x in d: d.append(x)
+		var a: Array = d.slice(0, 7)
+		var b: Array = d.slice(2, 9)
+		if H.eval(a) < H.eval(b): eq("чому", H.why(b, a) != "", true)
+		else: eq("чому", H.why(a, b) != "", true)
+	# внески тих, хто спасував, не зникають
+	g = table([0, 0, 0, 0])
+	g.board = c("2h 7d 9c Js 3h")
+	for i in 4:
+		g.ps[i].cards = c(["Ah Ad", "Kh Kd", "4h 5d", "4c 5c"][i])
+		g.ps[i].total = [100, 100, 400, 400][i]
+		g.ps[i].folded = i > 1
+	g.award()
+	eq("весь банк роздано", g.ps.map(func(p): return p.chips), [1000, 0, 0, 0])
 	# повні турніри ботів: фішки не з'являються й не зникають
 	var n := 12
 	var sd := 1

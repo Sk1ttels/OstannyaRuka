@@ -39,12 +39,15 @@ func _draw() -> void:
 			var w := 190.0
 			draw_rect(Rect2(a.x - w / 2, a.y - 66, w, 70), Color(.05, .03, .02, .72))
 			var last: String = p.last
-			if p.cards.size() and p.cards[0] >= 0 and not p.folded and v.board.size() >= 3: last = H.title(p.cards + v.board)
-			if last != "": draw_rect(Rect2(a.x - w / 2, a.y + 4, w, 33), Color(.05, .03, .02, .72))
+			if p.cards.size() and p.cards[0] >= 0 and not p.folded and v.board.size() >= 3: last = H.full(p.cards + v.board)
+			var fs := 30 if font.get_string_size(last, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x < w else 24
+			var lw := maxf(w, font.get_string_size(last, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 14)
+			var lx := clampf(a.x, lw / 2 + 6, size.x - lw / 2 - 6)
+			if last != "": draw_rect(Rect2(lx - lw / 2, a.y + 4, lw, 33), Color(.05, .03, .02, .72))
 			if on: draw_rect(Rect2(a.x - w / 2, a.y - 66, w, 70), AMBER, false, 3)
 			line(a + Vector2(0, -36), p.name, 32, c)
 			line(a + Vector2(0, -5), D.num(p.chips), 32, Color("8fe0a0") if not p.folded else Color(PAPER, .4))
-			if last != "": line(a + Vector2(0, 28), last, 30, Color("ff7a5a") if last in ["рейз", "олл-ін", "ставка"] else c)
+			if last != "": line(Vector2(lx, a.y + 28), last, fs, Color("ff7a5a") if last in ["рейз", "олл-ін", "ставка"] else c)
 			if r.chance.has(i): # усі карти відкрито
 				var y := 37 if last != "" else 4
 				draw_rect(Rect2(a.x - w / 2, a.y + y, w, 36), Color(.05, .03, .02, .85))
@@ -71,6 +74,12 @@ func _draw() -> void:
 		var s: Array = r.said[i]
 		var left: float = s[1] - Time.get_ticks_msec() / 1000.0
 		if left > 0: bubble(Vector2(300, size.y - 205) if i == v.me else at(r.tab.head_pos(i)).max(Vector2(0, 78)) + Vector2(0, 66), s[0], clampf(left * 3, 0, 1))
+	if r.why != "": # чому виграв саме він
+		var w := font.get_string_size(r.why, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 36
+		var x := maxf(size.x / 2, 450 + w / 2) # ліворуч підпис своєї руки
+		draw_rect(Rect2(x - w / 2, size.y - 78, w, 46), Color(.08, .04, .02, .92))
+		draw_rect(Rect2(x - w / 2, size.y - 78, w, 46), AMBER, false, 2)
+		line(Vector2(x, size.y - 46), r.why, 30, PAPER)
 	if hint.size(): bubble(hint[0], hint[1], 1)
 	var q: Dictionary = v.ps[v.me]
 	draw_texture_rect(r.icon(q.mask), Rect2(36, size.y - 268, 112, 112), false, Color(1, 1, 1, .4 if q.folded or q.out else 1.0))
@@ -81,5 +90,7 @@ func _draw() -> void:
 		if q.cards.size() and not q.folded and not r.open_hand():
 			line(Vector2(130, size.y - 28), "Карти закрито", 34, Color(PAPER, .6))
 			if not r.looked: tag(at(r.tab.own_spot()) + Vector2(0, 118), "Тримай праву кнопку або V, щоб глянути")
-		elif q.cards.size(): line(Vector2(170 if r.odds_text() != "" else 130, size.y - 28), "Пас" if q.folded else H.title(q.cards + v.board) + r.odds_text(), 34, AMBER)
+		elif q.cards.size():
+			var me_s: String = "Пас" if q.folded else H.full(q.cards + v.board) + r.odds_text()
+			line(Vector2(maxf(130, 24 + font.get_string_size(me_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x / 2), size.y - 28), me_s, 34, AMBER)
 		if v.turn == v.me and r.limit > 0: draw_rect(Rect2(size.x / 2 - 300, size.y - 8, 600 * clampf(r.clock / r.limit, 0, 1), 6), AMBER)
