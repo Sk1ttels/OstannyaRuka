@@ -1,0 +1,45 @@
+name: Збірка гри
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT: 4.8-stable
+    steps:
+      - uses: actions/checkout@v7
+      - name: Godot
+        run: |
+          set -e
+          mkdir -p ~/godot && cd ~/godot
+          B=https://github.com/godotengine/godot/releases/download/$GODOT
+          E=Godot_v${GODOT}_linux.x86_64.zip
+          T=Godot_v${GODOT}_export_templates.tpz
+          curl -fsSL --retry 3 -O $B/$E -O $B/$T -O $B/SHA512-SUMS.txt
+          grep -E "  ($E|$T)$" SHA512-SUMS.txt | sha512sum -c
+          unzip -q $E && mv Godot_v${GODOT}_linux.x86_64 godot
+          D=~/.local/share/godot/export_templates/${GODOT/-/.}
+          mkdir -p "$D" && unzip -q $T && mv templates/* "$D"
+      - name: Перевірка правил і збірка
+        run: |
+          set -e
+          G=~/godot/godot
+          mkdir -p build/linux build/windows
+          $G --headless --path game --import
+          $G --headless --path game -s res://scripts/sim_holdem.gd -- n=6
+          $G --headless --path game --export-release "Linux"
+          $G --headless --path game --export-release "Windows Desktop"
+          test -s build/linux/OstannyaRuka.x86_64
+          test -s build/windows/OstannyaRuka.exe
+          cp game/fonts/OFL.txt game/fonts/LiberationSerif-LICENSE.txt build/linux
+          cp game/fonts/OFL.txt game/fonts/LiberationSerif-LICENSE.txt build/windows
+          tar -C build/linux -czf OstannyaRuka-linux.tar.gz .
+          (cd build/windows && zip -qr ../../OstannyaRuka-windows.zip .)
+      - name: Реліз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" OstannyaRuka-linux.tar.gz OstannyaRuka-windows.zip --title "Остання рука $GITHUB_REF_NAME" --notes "Windows - OstannyaRuka-windows.zip, Linux - OstannyaRuka-linux.tar.gz. Для гри з друзями всім потрібна однакова версія."
