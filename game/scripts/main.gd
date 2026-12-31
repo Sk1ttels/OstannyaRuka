@@ -35,6 +35,7 @@ func _ready() -> void:
 	view.own_world_3d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.positional_shadow_atlas_size = 4096
+	view.audio_listener_enable_3d = true # голоси друзів чути з їхніх місць
 	add_child(view)
 	box.texture = view.get_texture()
 	cam = Camera3D.new()

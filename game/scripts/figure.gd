@@ -24,6 +24,10 @@ var lids := []
 var blink_t := randf() * 4
 var feeling := ""         # glad, sad, talk
 var feel_t := 0.0
+var loud := 0.0            # гучність голосу живого гравця, 0..1
+var open := 0.0
+var lean := 0.0
+var face_size := Vector3.ONE
 var tic := ""             # звичка, що видає блеф: повторюється, доки не приберуть
 var tic_t := 0.0
 var calm := false          # для фото: без рухів
@@ -105,6 +109,7 @@ func dress(who: String) -> void:
 	add_child(head)
 	face = bust(who, .42)
 	head.add_child(face)
+	face_size = face.scale
 	eyes = face.get_meta("eyes")
 	lids = face.get_meta("lids")
 	if CAST.ALL[who].coat: fuzz(torso, o.body, o.bs)
@@ -140,9 +145,9 @@ static func mitts(who: String) -> Node3D: # власні руки гравця �
 func feel(kind: String, sec := 2.6) -> void:
 	feeling = kind
 	feel_t = sec
-	if kind != "glad": return
+	if not kind in ["glad", "shout"]: return
 	var tw := create_tween()
-	for i in 3: # плеще по столу з радощів
+	for i in 3 if kind == "glad" else 1: # плеще по столу з радощів
 		tw.tween_property(hands, "position:y", TOP + .17, .13)
 		tw.tween_property(hands, "position:y", TOP + .055, .1)
 func fidget(kind: String) -> void: # перший раз невдовзі після ставки, далі раз на дві-три секунди
@@ -182,9 +187,20 @@ func _process(dt: float) -> void:
 	if tic == "down": tilt += tw * .42
 	if f == "sad": tilt += .3
 	elif f == "glad": tilt += -.14 + sin(t * 13) * .09
+	elif f == "shout": tilt += -.2 + sin(t * 31) * .04 # подається вперед і трясеться
+	elif f == "whisper": tilt += .2
+	elif f == "wow": tilt -= .34
+	elif f == "scare": tilt -= .16
 	elif f == "talk": tilt += sin(t * 17) * .05
-	head.rotation.x = lerpf(head.rotation.x, tilt, minf(1, kt * (1.0 if f != "glad" and f != "talk" else 3.0)))
+	head.rotation.x = lerpf(head.rotation.x, tilt, minf(1, kt * (1.0 if not f in ["glad", "talk", "shout", "wow", "scare"] else 3.0)))
 	head.rotation.z = lerpf(head.rotation.z, sin(t * .29) * .04 + (sin(t * 5) * .1 if f == "sad" else 0.0), k)
+	open = lerpf(open, loud, 1 - exp(-dt * 22)) # голова відкидається в такт голосу
+	face.rotation.x = -open * .34
+	face.scale = face_size * Vector3(1 - open * .03, 1 + open * .09, 1 - open * .03)
+	var to: float = {"shout": .1, "whisper": .12, "wow": -.06, "scare": -.09}.get(f, 0.0)
+	if to != 0 or absf(lean) > .002: # усім тілом до столу або від нього
+		lean = lerpf(lean, to, 1 - exp(-dt * 9))
+		rotation.x = lean if absf(lean) > .002 or to != 0 else 0.0
 	gaze_t -= dt
 	if gaze_t < 0: # очі перескакують, а не плавають
 		gaze_t = randf_range(.7, 3.0)
@@ -195,6 +211,7 @@ func _process(dt: float) -> void:
 	for e in eyes: e.rotation = (Vector3(-gaze.y * .6, gaze.x * .6, 0))
 	var b := 1 - absf(blink_t + .08) / .08 if blink_t < 0 else 0.0
 	if feeling == "sad" and feel_t > 0: b = maxf(b, .62)
+	if f in ["wow", "scare"]: b = 0.0 # очі розплющені
 	if tic == "blink" and run > 0: b = maxf(b, absf(sin(run * PI * 4)))
 	for l in lids:
 		l.visible = b > .05

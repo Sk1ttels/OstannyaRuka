@@ -11,6 +11,10 @@ config/custom_user_dir_name="OstannyaRuka"
 boot_splash/bg_color=Color(0.02, 0.015, 0.015, 1)
 boot_splash/show_image=false
 
+[audio]
+
+driver/enable_input=true
+
 [display]
 window/size/viewport_width=1600
 window/size/viewport_height=900

@@ -6,6 +6,8 @@ var bad := 0
 func _ready() -> void:
 	m = get_parent()
 	m.saving = false
+	m.room.voice.fake = true # справжній мікрофон тести не вмикають
+	for k in {"mic": "key", "mic_dev": "Default", "mic_gain": 1.0, "mic_mask": false, "voice": 1.0, "mic_mood": true, "mic_bots": false}: m.ui.opts[k] = {"mic": "key", "mic_dev": "Default", "mic_gain": 1.0, "mic_mask": false, "voice": 1.0, "mic_mood": true, "mic_bots": false}[k]
 	m.ui.opts.full = false
 	for k in ["odds", "fast", "talk", "peek"]: m.ui.opts[k] = true # не залежати від налаштувань гравця
 	m.stats.merge({"games": 0, "wins": 0, "hands": 0, "won": 0, "pot": 0, "best": 0, "online": 0, "done": [], "notes": []}, true)
@@ -16,7 +18,7 @@ func _ready() -> void:
 	m.resize()
 	for a in OS.get_cmdline_user_args(): if a.begins_with("out="): out = a.substr(4)
 	await wait(1.5)
-	for q in ["photo", "rooms", "tells", "peek", "reasons", "keeps", "choose", "talk", "perf", "look", "table", "table2", "tplay", "thost", "tjoin"]: if q in OS.get_cmdline_user_args(): await call(q)
+	for q in ["photo", "rooms", "tells", "peek", "reasons", "mic", "moods", "vhost", "vjoin", "keeps", "choose", "talk", "perf", "look", "table", "table2", "tplay", "thost", "tjoin"]: if q in OS.get_cmdline_user_args(): await call(q)
 	m.room.forget()
 	print("TEST DONE")
 	get_tree().quit()
@@ -640,3 +642,190 @@ func reasons() -> void: ## чому виграв саме він, і шпарг�
 	await wait(1.4)
 	await snap("c2why")
 	print("REASONS помилок: ", bad)
+func tone(hz: float, sec: float, from := 0.0, rate := 48000.0) -> PackedVector2Array:
+	var a := PackedVector2Array()
+	for i in int(sec * rate): a.append(Vector2.ONE * sin(TAU * hz * (from + i / rate)) * .4)
+	return a
+func mic() -> void: ## стиснення, пороги, екран мікрофона
+	var r: Node = m.room
+	var V: Node = r.voice
+	ok("мікрофон закрито в меню", not V.on)
+	var st := [0, 0]
+	var err := 0.0
+	var pw := 0.0
+	var ms := Time.get_ticks_usec()
+	for k in 25: # секунда мовоподібного сигналу
+		var f := PackedFloat32Array()
+		for i in V.PART:
+			var t: float = (k * V.PART + i) / 16000.0
+			f.append((sin(TAU * 180 * t) * .3 + sin(TAU * 720 * t) * .2 + sin(TAU * 2100 * t) * .08) * (.6 + .4 * sin(TAU * 4 * t)))
+		var d: PackedByteArray = V.pack(f, st)
+		var o: PackedVector2Array = V.unpack(d)
+		for i in V.PART:
+			err += pow(o[i].x - f[i] * 32000 / 32768.0, 2)
+			pw += f[i] * f[i]
+	print("секунда голосу: стиснути й розгорнути, мс ", (Time.get_ticks_usec() - ms) / 1000.0, ", байтів ", V.SIZE * 25)
+	ok("шум стиснення %.1f дБ" % (10 * log(pw / err) / log(10)), pw / err > 100)
+	m.ui.opts.mic = "open"
+	V.probe = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("перевірка відкриває мікрофон", V.on)
+	V.got = {}
+	var q := PackedVector2Array()
+	q.resize(48000)
+	V.feed(q, 48000)
+	ok("тишу не шле", V.got.is_empty())
+	V.feed(tone(200, 1), 48000)
+	ok("секунда звуку: %d пакетів" % V.got.get(0, 0), V.got.get(0, 0) in [24, 25])
+	V.got = {}
+	V.feed(tone(200, 1, 0, 44100), 44100)
+	ok("44,1 кГц теж: %d" % V.got.get(0, 0), V.got.get(0, 0) in [24, 25, 26])
+	V.panel(func(): r.lobby())
+	V.level = .7
+	await get_tree().process_frame
+	await snap("v1panel")
+	await press_text("Назад")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("після виходу закрито", not V.on and V.mouths.is_empty())
+	r.settings()
+	await wait(.3)
+	await snap("v2settings")
+	r.bots = 3
+	r.solo()
+	await wait(1)
+	ok("з ботами мікрофон закрито", not V.on)
+	print("MIC помилок: ", bad)
+func vhost() -> void: ## голос через мережу: господар і двоє гостей (vjoin, vjoin loud)
+	var r: Node = m.room
+	r.think = 99.0
+	m.ui.opts.mic = "open"
+	m.ui.opts.name = "Господар"
+	r.host()
+	r.bots = 2
+	while r.list.size() < 3: await wait(.1)
+	r.start_online()
+	await wait(2)
+	var V: Node = r.voice
+	ok("за столом із друзями мікрофон відкрито", V.on)
+	var shot := false
+	for k in 70 if DisplayServer.get_name() == "headless" else 16:
+		V.feed(tone(200, .1, k * .1), 48000)
+		if V.talks(2) > 0 and V.talks(1) > 0 and not shot and k > 5:
+			shot = true
+			await snap("v3talk")
+		await wait(.1)
+	ok("господар чує обох: %s" % V.got, V.got.get(1, 0) > 30 and V.got.get(2, 0) > 30 and not V.got.has(0))
+	ok("голова рухалася", shot)
+	ok("звук іде з місця за столом", V.mouths.has(1) and V.mouths[1].p is AudioStreamPlayer3D and V.mouths[1].p.global_position.distance_to(r.tab.head_pos(1)) < .4)
+	await wait(1.5)
+	ok("замовкли", V.talks(1) == 0)
+	r.lobby()
+	await wait(.3)
+	ok("встав, мікрофон закрито", not V.on and V.mouths.is_empty())
+	print("VHOST помилок: ", bad)
+func vjoin() -> void:
+	var r: Node = m.room
+	var V: Node = r.voice
+	m.ui.opts.name = "Друг"
+	m.ui.opts.mic = "key"
+	r.join("127.0.0.1")
+	var t0 := Time.get_ticks_msec()
+	while r.view.is_empty() and Time.get_ticks_msec() - t0 < 30000: await wait(.1)
+	await wait(1.5)
+	V.feed(tone(300, .5), 48000)
+	ok("без кнопки не шле", not V.sending)
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_B
+	e.keycode = KEY_B
+	e.pressed = true
+	Input.parse_input_event(e)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("B вмикає", V.sending)
+	for k in 350 if "long" in OS.get_cmdline_user_args() else 70: # long: господар малює на повільному прихованому екрані
+		if not V.seated(): break
+		V.feed(tone(300, .1, k * .1), 48000)
+		await wait(.1)
+	var me: int = r.view.me if r.view.size() else -1
+	ok("гість %d чує інших: %s" % [me, V.got], V.got.size() == 2 and not V.got.has(me) and V.got.values().min() > 25)
+	print("VJOIN помилок: ", bad)
+	await wait(4)
+func sing(kind: String, sec: float) -> PackedFloat32Array: # штучні голоси, 16 кГц: гармоніки з обвідною
+	var a := PackedFloat32Array()
+	var ph := 0.0
+	for i in int(sec * 16000):
+		var x := i / 16000.0
+		var hz := 130.0 + 14 * sin(TAU * .7 * x)
+		var amp := .13 * (.65 + .35 * sin(TAU * 4.1 * x + sin(x * 3)))
+		match kind:
+			"shout": amp = .55
+			"laugh":
+				hz = 190
+				amp = .22 * pow(maxf(0, sin(TAU * 4.7 * x)), 1.5)
+			"wow": if x > sec - .7: hz = 235.0
+			"woman": hz = 215 + 25 * sin(TAU * .9 * x)
+		ph += TAU * hz / 16000
+		a.append(randf_range(-1, 1) * .045 if kind == "whisper" else (sin(ph) + .5 * sin(ph * 2) + .3 * sin(ph * 3)) * amp + randf_range(-1, 1) * .003)
+	return a
+func judge(kind: String, sec: float) -> Array:
+	var M: RefCounted = m.room.voice.Mood.new()
+	var a := sing(kind, sec)
+	var o := []
+	for i in range(0, a.size() - 639, 640):
+		var k: String = M.hear(a.slice(i, i + 640))
+		if k != "" and not k in o: o.append(k)
+	return o
+func moods() -> void: ## емоції від голосу
+	seed(3)
+	var M = m.room.voice.Mood
+	for hz in [95, 130, 220, 330]:
+		var f := PackedFloat32Array()
+		for i in 640: f.append(sin(TAU * hz * i / 16000.0) * .3 + sin(TAU * hz * 2 * i / 16000.0) * .15)
+		ok("висота %d Гц: %.0f" % [hz, M.pitch(f)], absf(M.pitch(f) - hz) < hz * .08)
+	for q in [["calm", []], ["woman", []], ["shout", ["shout"]], ["laugh", ["laugh"]], ["whisper", ["whisper"]], ["wow", ["wow"]]]:
+		var o := judge(q[0], 4.0)
+		ok("%s: %s" % [q[0], o], o == q[1])
+	var f := sing("calm", 1)
+	var U: RefCounted = M.new()
+	var ms := Time.get_ticks_usec()
+	for i in 25: U.hear(f.slice(i * 640, i * 640 + 640))
+	print("секунда голосу, мс ", (Time.get_ticks_usec() - ms) / 1000.0)
+	# за столом: боти слухають лише з дозволу
+	var r: Node = m.room
+	var V: Node = r.voice
+	m.ui.opts.mic = "open"
+	m.ui.opts.foes = ["Лис", "Сова", "Вовк", "Черниця", "Щур"]
+	r.bots = 5
+	r.think = 99.0
+	r.solo()
+	await wait(2.4)
+	ok("без дозволу закрито", not V.on)
+	m.ui.opts.mic_bots = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("з дозволом слухає", V.on and V.alone())
+	V.got = {}
+	for x in sing("shout", .6): V.feed(PackedVector2Array([Vector2(x, x)]), 16000)
+	ok("крик почуто", V.feels(0) == "shout")
+	ok("боти здригнулися", range(1, 6).all(func(i): return r.tab.seats[i].man.feeling == "scare"))
+	ok("звук нікуди не пішов", V.got.is_empty())
+	# вигляд: кожен зі своєю емоцією
+	var ks := ["shout", "glad", "whisper", "wow", "scare"]
+	for i in 5:
+		V.felt[i + 1] = [["shout", "laugh", "whisper", "wow", "wow"][i], Time.get_ticks_msec() / 1000.0 + 60]
+		r.tab.feel(i + 1, ks[i], 60)
+	V.felt.erase(5)
+	ok("голови звичайного розміру", range(1, 6).all(func(i): return r.tab.seats[i].man.face.scale.y < .5))
+	r.said = {}
+	await wait(1.2)
+	await snap("e1moods")
+	V.probe = true
+	V.panel(func(): r.lobby())
+	V.felt[-1] = ["laugh", Time.get_ticks_msec() / 1000.0 + 60]
+	await wait(.3)
+	V.level = .6
+	await snap("e2panel")
+	V.probe = false
+	print("MOODS помилок: ", bad)

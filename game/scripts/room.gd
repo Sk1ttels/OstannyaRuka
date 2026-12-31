@@ -10,7 +10,7 @@ const Studio = preload("res://scripts/studio.gd")
 const Table = preload("res://scripts/table.gd")
 const PORT := 47777
 const FIND := 47778
-const VER := "4"
+const VER := "5"
 const MAXP := 6
 const AMBER := Color("ffc060")
 const SKILLS := ["Новачки", "Звичайні", "Хитрі"]
@@ -66,6 +66,7 @@ var looked := false    # чи дивився свої карти в цій ро�
 var grab := false      # лівою кнопкою взято карти
 var why := ""          # чому виграла саме ця рука
 var combos: Control    # шпаргалка з комбінаціями
+var voice: Node
 var hush := {}         # місце -> коли знову можна говорити
 
 func setup() -> void:
@@ -95,6 +96,11 @@ func setup() -> void:
 	over.visible = false
 	m.ui.root.add_child(over)
 	build_bar()
+	voice = load("res://scripts/voice.gd").new()
+	voice.name = "Voice" # однакове ім'я в усіх, як і в Room
+	voice.r = self
+	voice.fake = not m.saving
+	add_child(voice)
 	multiplayer.peer_disconnected.connect(on_left)
 	multiplayer.connected_to_server.connect(func(): hello.rpc_id(1, my_name(), VER, my_face()))
 	multiplayer.connection_failed.connect(func(): lost("Не вдалося з'єднатися. Перевір адресу й чи відкритий стіл."))
@@ -168,7 +174,7 @@ func build_bar() -> void:
 	combos.r = self
 	combos.font = m.font
 	over.add_child(combos)
-	var b := small(over, "Комбінації [Tab]", func(): combos.visible = not combos.visible, 220, 26)
+	var b := small(over, "Брошурка [Tab]", func(): combos.visible = not combos.visible, 220, 26)
 	b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	b.position += Vector2(340, -170)
 func build_quick() -> void: # швидкі фрази над портретом
@@ -211,6 +217,13 @@ func talk(i: int, s: String) -> void:
 	tab.feel(i, "talk", .9)
 	var v: float = L.SAY[view.ps[i].mask][0]
 	for k in clampi(s.length() / 4, 2, 6): later(k * .095, func(): m.sfx("talk", v * randf_range(.88, 1.14), -9))
+func is_bot(i: int) -> bool: return g.ps[i].bot if g else view.ps[i].get("bot", false)
+func answer(k: String) -> void: # бот відповідає на манеру; вирішує господар, щоб усі почули те саме
+	if g == null or Time.get_ticks_msec() < hush.get("mood", 0): return
+	var pals: Array = g.alive().filter(func(j): return g.ps[j].bot)
+	if pals.is_empty() or randf() > .6: return
+	hush["mood"] = Time.get_ticks_msec() + 7000
+	later(.6, func(): tell(pals.pick_random(), L.HEARD[k].pick_random()))
 func small(p: Node, s: String, f: Callable, w: float, size := 34) -> Button:
 	var b: Button = m.ui.btn(p, s, f)
 	b.custom_minimum_size = Vector2(w, 0)
@@ -285,6 +298,7 @@ func settings() -> void:
 		m.ui.opts.talk = not m.ui.opts.talk
 		m.conf(true)
 		settings())
+	m.ui.btn(v, "Мікрофон", func(): voice.panel(settings))
 	m.ui.btn(v, "Назад", func(): lobby())
 func friends(msg := "") -> void:
 	stop()
@@ -297,7 +311,11 @@ func friends(msg := "") -> void:
 	var e := edit(h, m.ui.opts.name, "Гість", 280)
 	e.max_length = 14
 	e.text_changed.connect(func(x): m.ui.opts.name = x)
-	face_btn(v, func(): friends(), false)
+	var fr := row(v)
+	face_btn(fr, func(): friends(), false)
+	m.ui.btn(fr, "Мікрофон", func():
+		m.conf(true)
+		voice.panel(func(): friends())).custom_minimum_size.x = 260
 	m.ui.btn(v, "Створити стіл", host)
 	h = row(v)
 	var ip := edit(h, "", "Адреса, наприклад 192.168.0.5", 430)
@@ -441,7 +459,7 @@ const RULES := """Кожен отримує дві закриті карти, н
 
 «Шанс» унизу рахує, як часто твоя рука виграла б проти випадкових карт. Коли всі поставили все, видно шанси кожного. У кожного 1 500 фішок. Блайнди ростуть кожні 8 роздач. Перемагає останній, хто сидить за столом.
 
-F — пас, C або пробіл — чек чи колл, R — рейз, коліщатко міняє суму, T або 1–6 — фраза, Tab — комбінації, Esc — меню."""
+F — пас, C або пробіл — чек чи колл, R — рейз, коліщатко міняє суму, T або 1–6 — фраза, B — говорити з друзями, Tab — брошурка з комбінаціями, Esc — меню."""
 func rules() -> void:
 	var v: VBoxContainer = m.ui.open(.9)
 	m.ui.lab(v, "ТЕХАСЬКИЙ ХОЛДЕМ", 56, AMBER)
@@ -803,7 +821,7 @@ func snapshot(me: int) -> Dictionary:
 		var c: Array = p.cards
 		if p.folded and i != me: c = []
 		elif i != me and not g.reveal: c = c.map(func(_x): return -1)
-		a.append({"name": p.name, "mask": p.mask, "chips": p.chips, "bet": p.bet, "cards": c.duplicate(), "folded": p.folded, "out": p.out, "last": p.last})
+		a.append({"name": p.name, "mask": p.mask, "bot": p.bot, "chips": p.chips, "bet": p.bet, "cards": c.duplicate(), "folded": p.folded, "out": p.out, "last": p.last})
 	return {"ps": a, "me": me, "board": g.board.duplicate(), "turn": g.turn, "bank": g.pot() - bets, "button": g.button, "hand": g.hand_no, "sb": g.sb, "bb": g.bb,
 		"legal": g.legal(me) if g.turn == me else {}, "limit": limit}
 func push(evs: Array) -> void:
@@ -1043,6 +1061,9 @@ func pause() -> void:
 	m.ui.lab(v, "СТІЛ ЧЕКАЄ" if not online else "ГРА ТРИВАЄ", 70, AMBER)
 	m.ui.btn(v, "Продовжити", func(): m.ui.close())
 	m.ui.slider(v, "Гучність", "vol", 0, 1)
+	if online: m.ui.btn(v, "Мікрофон", func(): voice.panel(func():
+		m.ui.close()
+		pause()))
 	m.ui.btn(v, "Встати з-за столу", func(): lobby())
 func _unhandled_input(e: InputEvent) -> void:
 	if m.mode != "table" or state == "over": return

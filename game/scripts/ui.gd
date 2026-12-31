@@ -10,7 +10,7 @@ var hud: Control
 var msg: Label
 var msg_t := 0.0
 var panel: Control      # відкрите меню
-var opts := {"vol": .8, "full": false, "pixel": false, "name": "", "face": "Лис", "foes": [], "talk": true, "fast": true, "odds": true, "room": "Червона", "peek": true}
+var opts := {"vol": .8, "full": false, "pixel": false, "name": "", "face": "Лис", "foes": [], "talk": true, "fast": true, "odds": true, "room": "Червона", "peek": true, "mic": "key", "mic_dev": "Default", "mic_gain": 1.5, "mic_mask": false, "voice": 1.0, "mic_mood": true, "mic_bots": false}
 
 func style(bg: String, border := "7a5a34", w := 3, pad := 18) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()

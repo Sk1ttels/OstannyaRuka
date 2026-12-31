@@ -22,6 +22,12 @@ func bubble(p: Vector2, s: String, a: float) -> void:
 	draw_rect(Rect2(p.x - w / 2, p.y - 27, w, 40), Color(PAPER, .94 * a))
 	draw_rect(Rect2(p.x - w / 2, p.y - 27, w, 40), Color(.35, .2, .1, a), false, 3)
 	draw_string(font, p + Vector2(14 - w / 2, 3), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(.14, .06, .04, a))
+func draw_mic(p: Vector2, loud: float, c: Color) -> void:
+	if loud > 0: draw_circle(p, 13 + loud * 11, Color(AMBER, .28))
+	draw_line(p + Vector2(0, -7), p + Vector2(0, 1), c, 8)
+	draw_arc(p + Vector2(0, 0), 8, 0, PI, 10, c, 2)
+	draw_line(p + Vector2(0, 8), p + Vector2(0, 13), c, 2)
+	draw_line(p + Vector2(-5, 13), p + Vector2(5, 13), c, 2)
 func _draw() -> void:
 	var v: Dictionary = r.view
 	if v.is_empty() or r.tab.seats.size() != v.ps.size(): return
@@ -73,7 +79,17 @@ func _draw() -> void:
 		if v.ps[i].out and i == v.me: continue
 		var s: Array = r.said[i]
 		var left: float = s[1] - Time.get_ticks_msec() / 1000.0
-		if left > 0: bubble(Vector2(300, size.y - 205) if i == v.me else at(r.tab.head_pos(i)).max(Vector2(0, 78)) + Vector2(0, 66), s[0], clampf(left * 3, 0, 1))
+		if left > 0: bubble(Vector2(300, size.y - (290 if r.online or r.voice.alone() else 205)) if i == v.me else at(r.tab.head_pos(i)).max(Vector2(0, 78)) + Vector2(0, 66), s[0], clampf(left * 3, 0, 1))
+	for i in n: if i != v.me and r.voice.feels(i) != "" and (not r.said.has(i) or r.said[i][1] < Time.get_ticks_msec() / 1000.0): line(at(r.tab.head_pos(i)).max(Vector2(110, 78)).min(Vector2(size.x - 110, size.y)) + Vector2(0, 66), r.voice.Mood.NAMES[r.voice.feels(i)], 28, AMBER)
+	if r.online or r.voice.alone(): # мікрофон: мій стан і хто зараз говорить
+		var vo: Node = r.voice
+		var mode: String = r.m.ui.opts.mic
+		var s: String = "Мікрофон вимкнено" if mode == "off" else "Немає доступу до мікрофона" if vo.broken else ("Ти: " + vo.Mood.NAMES[vo.feels(v.me)] if vo.feels(v.me) != "" else "Тебе чути") if vo.sending else "Тримай B, щоб говорити" if mode == "key" else "Мікрофон увімкнено"
+		draw_mic(Vector2(178, size.y - 246), vo.level if vo.sending else 0.0, AMBER if vo.sending else Color(PAPER, .5))
+		draw_string(font, Vector2(200, size.y - 238), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, AMBER if vo.sending else Color(PAPER, .6))
+		for i in n: if i != v.me and vo.talks(i) > 0:
+			var p := at(r.tab.head_pos(i))
+			draw_mic(Vector2(clampf(p.x, 101, size.x - 101) - 78, maxf(p.y, 78) - 40), vo.talks(i), AMBER)
 	if r.why != "": # чому виграв саме він
 		var w := font.get_string_size(r.why, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 36
 		var x := maxf(size.x / 2, 450 + w / 2) # ліворуч підпис своєї руки
